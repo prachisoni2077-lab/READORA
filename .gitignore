@@ -1,0 +1,78 @@
+# ==================================
+# ENVIRONMENT VARIABLES / SECRETS
+# ==================================
+.env
+.env.*
+!.env.example
+
+# ==================================
+# PYTHON
+# ==================================
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python testing and cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ==================================
+# NODE / REACT / VITE
+# ==================================
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+
+# ==================================
+# DATABASES
+# ==================================
+*.db
+*.sqlite
+*.sqlite3
+
+# ==================================
+# CHROMADB / VECTOR STORAGE
+# ==================================
+chroma_db/
+.chroma/
+vector_db/
+
+# ==================================
+# UPLOADED DOCUMENTS
+# ==================================
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# ==================================
+# MODEL CACHE
+# ==================================
+.cache/
+huggingface_cache/
+models/
+
+# ==================================
+# LOGS
+# ==================================
+*.log
+logs/
+
+# ==================================
+# EDITOR / OS FILES
+# ==================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
