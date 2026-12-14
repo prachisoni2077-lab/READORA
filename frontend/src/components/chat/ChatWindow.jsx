@@ -24,6 +24,22 @@ function ChatWindow({
   const messageListRef = useRef(null)
   const messages = conversation?.messages ?? []
   const hasPdf = Boolean(conversation?.pdf)
+  const canAsk = Boolean(
+    conversation?.documents.some(
+      (document) =>
+        document.source === 'backend' && document.processingStatus === 'processed',
+    ),
+  )
+  const documentStatusMessage =
+    conversation?.pdf?.source === 'sample'
+      ? 'This sample conversation is for preview only.'
+      : conversation?.pdf?.processingStatus === 'processed'
+        ? 'Ask a question to get an answer with sources from this PDF.'
+        : conversation?.pdf?.processingStatus === 'failed'
+          ? canAsk
+            ? 'This PDF could not be processed, but questions can use other processed PDFs in this chat.'
+            : 'This PDF could not be processed. Replace it with another PDF before asking questions.'
+          : 'This PDF is not ready for questions yet.'
   const showWelcome = !isLoading && !hasPdf && messages.length === 0
 
   useEffect(() => {
@@ -78,7 +94,7 @@ function ChatWindow({
                     <FileText className="shrink-0 text-rose-300/80" size={12} aria-hidden="true" />
                     <span className="truncate">{conversation.pdf.fileName}</span>
                   </span>
-                  <span className="mt-1 block">PDF processing is not connected yet. You can try the composer UI, but no AI answer will be generated.</span>
+                  <span className="mt-1 block">{documentStatusMessage}</span>
                 </p>
               </motion.div>
             )}
@@ -94,6 +110,7 @@ function ChatWindow({
       </div>
 
       <ChatInput
+        canAsk={canAsk}
         hasPdf={hasPdf}
         onAttach={onOpenUpload}
         onChange={onChangeDraft}

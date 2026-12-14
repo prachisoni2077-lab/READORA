@@ -99,14 +99,24 @@ function DocumentPanel({ isMobile = false, onClose, onRemove, onUpload, pdf }) {
                 <Info className="mt-0.5 shrink-0 text-amber-200" size={14} aria-hidden="true" />
                 <div>
                   <p className="text-[11px] font-medium text-amber-100/90">
-                    {pdf.processingStatus === 'uploaded'
-                      ? 'Uploaded · not processed'
-                      : pdf.source === 'sample'
-                        ? 'Sample preview only'
-                        : 'Not processed'}
+                    {pdf.source === 'sample'
+                      ? 'Sample preview only'
+                      : pdf.processingStatus === 'processed'
+                        ? 'Processed · ready for questions'
+                        : pdf.processingStatus === 'processing'
+                          ? 'Processing PDF…'
+                          : pdf.processingStatus === 'failed'
+                            ? 'Processing failed'
+                            : 'Uploaded · not ready'}
                   </p>
                   <p className="mt-1 text-[10px] leading-5 text-zinc-500">
-                    Text extraction and AI responses are not connected yet.
+                    {pdf.source === 'sample'
+                      ? 'Sample content is for preview only.'
+                      : pdf.processingStatus === 'processed'
+                        ? 'Ask a question to receive an answer with source pages.'
+                        : pdf.processingStatus === 'failed'
+                          ? 'Replace this PDF with another file before asking questions.'
+                          : 'Questions are available once PDF processing completes.'}
                   </p>
                 </div>
               </div>

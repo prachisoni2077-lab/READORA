@@ -8,6 +8,16 @@ function ChatHeader({
   onToggleSidebar,
 }) {
   const pdf = conversation?.pdf
+  const processingLabel =
+    pdf?.source === 'sample'
+      ? 'Sample preview'
+      : pdf?.processingStatus === 'processed'
+        ? 'Processed'
+        : pdf?.processingStatus === 'processing'
+          ? 'Processing'
+          : pdf?.processingStatus === 'failed'
+            ? 'Processing failed'
+            : 'Not ready'
 
   return (
     <header className="dashboard-chat-header relative z-[2] flex h-[68px] shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-6">
@@ -33,11 +43,13 @@ function ChatHeader({
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-[8px] uppercase tracking-wide ${
                     pdf.source === 'sample'
                       ? 'border-amber-200/15 bg-amber-300/[0.07] text-amber-100/85'
-                      : 'border-cyan-200/15 bg-cyan-300/[0.05] text-cyan-100/85'
+                      : pdf.processingStatus === 'processed'
+                        ? 'border-cyan-200/15 bg-cyan-300/[0.05] text-cyan-100/85'
+                        : 'border-amber-200/15 bg-amber-300/[0.07] text-amber-100/85'
                   }`}
                 >
-                  <span className={`size-1 rounded-full ${pdf.source === 'sample' ? 'bg-amber-300/80' : 'bg-cyan-200/80'}`} />
-                  {pdf.source === 'sample' ? 'Sample preview' : 'Not processed'}
+                  <span className={`size-1 rounded-full ${pdf.processingStatus === 'processed' ? 'bg-cyan-200/80' : 'bg-amber-300/80'}`} />
+                  {processingLabel}
                 </span>
               </>
             ) : (

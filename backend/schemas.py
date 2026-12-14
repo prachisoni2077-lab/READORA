@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ChatCreate(BaseModel):
@@ -42,6 +42,31 @@ class MessageRead(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class QuestionCreate(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("question")
+    @classmethod
+    def strip_question(cls, value: str) -> str:
+        question = value.strip()
+        if not question:
+            raise ValueError("question must not be empty")
+        return question
+
+
+class SourceCitationRead(BaseModel):
+    source_id: str
+    document_id: int
+    filename: str
+    page_number: int
+
+
+class QuestionResponse(BaseModel):
+    user_message: MessageRead
+    assistant_message: MessageRead
+    sources: list[SourceCitationRead]
 
 
 class DocumentCreate(BaseModel):

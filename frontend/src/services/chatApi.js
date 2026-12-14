@@ -35,6 +35,11 @@ export async function createMessage(chatId, { role, content }) {
   return response.data
 }
 
+export async function askQuestion(chatId, question) {
+  const response = await apiClient.post(`/chats/${chatId}/questions`, { question })
+  return response.data
+}
+
 export async function deleteMessage(messageId) {
   const response = await apiClient.delete(`/messages/${messageId}`)
   return response.data

@@ -95,10 +95,10 @@ function MessageBubble({ message }) {
                 {message.sources.map((source) => (
                   <span
                     className="dashboard-citation inline-flex items-center gap-1.5 rounded-lg border border-violet-200/[0.14] bg-indigo-300/[0.07] px-2.5 py-1.5 text-[9px] text-violet-100/90 backdrop-blur-md"
-                    key={`${source.label}-${source.page}`}
+                    key={source.sourceId ?? `${source.label}-${source.page}`}
                   >
                     <FileText size={11} aria-hidden="true" />
-                    {source.label} · Page {source.page} · sample
+                    {source.label} · Page {source.page}{message.isDemo ? ' · sample' : ''}
                   </span>
                 ))}
               </div>

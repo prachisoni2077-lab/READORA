@@ -8,7 +8,7 @@ import DocumentPanel from '../components/chat/DocumentPanel.jsx'
 import PDFUpload from '../components/chat/PDFUpload.jsx'
 import Sidebar from '../components/chat/Sidebar.jsx'
 import {
-  createMessage,
+  askQuestion,
   createChat,
   deleteDocument,
   deleteChat,
@@ -36,12 +36,22 @@ function mapApiChat(chat) {
   }
 }
 
-function mapApiMessage(message) {
+function mapApiSource(source) {
+  return {
+    sourceId: source.source_id,
+    documentId: source.document_id,
+    label: source.filename,
+    page: source.page_number,
+  }
+}
+
+function mapApiMessage(message, sources = []) {
   return {
     id: message.id,
     role: message.role,
     content: message.content,
     createdAt: message.created_at,
+    sources,
   }
 }
 
@@ -323,19 +333,23 @@ function Dashboard() {
   }
 
   async function handleFileSelected(file) {
-    if (!selectedConversation) return
+    let conversation = selectedConversation
+    if (!conversation) {
+      conversation = await createAndSelectConversation()
+      if (!conversation) return
+    }
 
-    if (selectedConversation.pdf) {
+    if (conversation.pdf) {
       setPdfReplacement({
-        conversationId: selectedConversation.id,
-        currentFileName: selectedConversation.pdf.fileName,
+        conversationId: conversation.id,
+        currentFileName: conversation.pdf.fileName,
         file,
       })
       setPdfUploadOpen(false)
       return
     }
 
-    await attachPdfToConversation(selectedConversation.id, file)
+    await attachPdfToConversation(conversation.id, file)
   }
 
   async function attachPdfToConversation(conversationId, file) {
@@ -349,6 +363,13 @@ function Dashboard() {
         documents: [document, ...conversation.documents],
         lastActivityAt: document.selectedAt,
       }))
+      if (document.processingStatus === 'failed') {
+        toast.error(
+          'The PDF was uploaded, but processing failed. Replace it with another PDF before asking questions.',
+        )
+      } else if (document.processingStatus !== 'processed') {
+        toast('The PDF is saved and is not ready for questions yet.')
+      }
       setPdfUploadOpen(false)
       setMobileDocumentPanelOpen(false)
       return true
@@ -380,6 +401,39 @@ function Dashboard() {
     }
 
     const document = mapApiDocument(savedDocument)
+    if (document.processingStatus === 'failed') {
+      setPdfReplacement(null)
+      try {
+        await deleteDocument(document.documentId)
+      } catch (cleanupError) {
+        toast.error(
+          `The replacement PDF could not be processed or removed: ${getApiErrorMessage(cleanupError, 'Could not clean up the failed replacement.')}`,
+        )
+        try {
+          const loadedConversation = await loadConversation(conversationId)
+          setConversations((current) =>
+            current.map((conversation) =>
+              conversation.id === conversationId ? loadedConversation : conversation,
+            ),
+          )
+        } catch (refreshError) {
+          toast.error(
+            getApiErrorMessage(
+              refreshError,
+              'Could not refresh the conversation after the failed replacement.',
+            ),
+          )
+        }
+      }
+      if (document.processingStatus === 'failed') {
+        toast.error(
+          'The replacement PDF could not be processed. The current PDF and messages were kept.',
+        )
+      }
+      setIsUploadingPdf(false)
+      return
+    }
+
     updateConversation(conversationId, (conversation) => ({
       ...conversation,
       pdf: document,
@@ -471,49 +525,101 @@ function Dashboard() {
     }
   }
 
+  async function updateTitleFromQuestion(conversation, conversationId, content) {
+    if (conversation.title !== 'New chat') return
+
+    const title = content.length > 36 ? `${content.slice(0, 36).trimEnd()}…` : content
+    try {
+      const savedChat = await updateChat(conversationId, title)
+      updateConversation(conversationId, (current) => ({
+        ...current,
+        title: savedChat.title,
+        createdAt: savedChat.created_at,
+        lastActivityAt: savedChat.updated_at,
+      }))
+    } catch (error) {
+      toast.error(
+        `Message saved, but the chat title could not be updated: ${getApiErrorMessage(error, 'Could not save the chat title.')}`,
+      )
+    }
+  }
+
   async function handleSendMessage() {
     const content = draft.trim()
     const conversation = selectedConversation
-    if (!content || !conversation?.pdf || sendingChatRef.current !== null) return
+    if (
+      !content ||
+      !conversation?.documents.some(
+        (document) =>
+          document.source === 'backend' && document.processingStatus === 'processed',
+      ) ||
+      sendingChatRef.current !== null
+    ) return
 
     const conversationId = conversation.id
+    const existingMessageIds = new Set(
+      conversation.messages.map((message) => String(message.id)),
+    )
     sendingChatRef.current = conversationId
     setSendingConversationId(conversationId)
 
     try {
-      const savedMessage = await createMessage(conversationId, {
-        role: 'user',
-        content,
-      })
-      const message = mapApiMessage(savedMessage)
+      const response = await askQuestion(conversationId, content)
+      const messages = [
+        mapApiMessage(response.user_message),
+        mapApiMessage(
+          response.assistant_message,
+          (response.sources ?? []).map(mapApiSource),
+        ),
+      ]
       updateConversation(conversationId, (current) => ({
         ...current,
-        messages: current.messages.some((item) => item.id === message.id)
-          ? current.messages
-          : [...current.messages, message],
-        lastActivityAt: savedMessage.created_at,
+        messages: messages.reduce(
+          (allMessages, message) =>
+            allMessages.some((item) => item.id === message.id)
+              ? allMessages
+              : [...allMessages, message],
+          current.messages,
+        ),
+        lastActivityAt: response.assistant_message.created_at,
       }))
       if (selectedConversationIdRef.current === conversationId) setDraft('')
-
-      if (conversation.title === 'New chat') {
-        const title =
-          content.length > 36 ? `${content.slice(0, 36).trimEnd()}…` : content
-        try {
-          const savedChat = await updateChat(conversationId, title)
-          updateConversation(conversationId, (current) => ({
-            ...current,
-            title: savedChat.title,
-            createdAt: savedChat.created_at,
-            lastActivityAt: savedChat.updated_at,
-          }))
-        } catch (error) {
-          toast.error(
-            `Message saved, but the chat title could not be updated: ${getApiErrorMessage(error, 'Could not save the chat title.')}`,
-          )
-        }
-      }
+      await updateTitleFromQuestion(conversation, conversationId, content)
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Could not save your message.'))
+      try {
+        const savedMessages = (await getMessages(conversationId)).map((message) => {
+          const mappedMessage = mapApiMessage(message)
+          const previousMessage = conversation.messages.find(
+            (item) => String(item.id) === String(message.id),
+          )
+          return previousMessage?.sources?.length
+            ? { ...mappedMessage, sources: previousMessage.sources }
+            : mappedMessage
+        })
+        const questionWasSaved = savedMessages.some(
+          (message) =>
+            !existingMessageIds.has(String(message.id)) &&
+            message.role === 'user' &&
+            message.content === content,
+        )
+        updateConversation(conversationId, (current) => ({
+          ...current,
+          messages: savedMessages,
+          lastActivityAt:
+            savedMessages[savedMessages.length - 1]?.createdAt ?? current.lastActivityAt,
+        }))
+        if (questionWasSaved && selectedConversationIdRef.current === conversationId) {
+          setDraft('')
+        }
+        if (questionWasSaved) {
+          await updateTitleFromQuestion(conversation, conversationId, content)
+        }
+      } catch (refreshError) {
+        toast.error(
+          getApiErrorMessage(refreshError, 'Could not refresh saved messages after the failed request.'),
+        )
+      }
+      toast.error(getApiErrorMessage(error, 'Could not get an answer from this PDF.'))
     } finally {
       sendingChatRef.current = null
       setSendingConversationId(null)

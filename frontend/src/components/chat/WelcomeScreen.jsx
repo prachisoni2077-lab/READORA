@@ -30,7 +30,7 @@ function WelcomeScreen({ onFileSelected, onSelectQuestion }) {
       </div>
 
       <p className="mt-5 max-w-lg text-[10px] leading-5 text-zinc-600">
-        PDFs are uploaded and saved to this chat. Text extraction and AI responses are not connected yet.
+        Upload a PDF to ask questions and see source page references.
       </p>
 
       <div className="mt-8 w-full max-w-lg">

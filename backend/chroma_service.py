@@ -215,6 +215,69 @@ class ChromaService:
         logger.info("Stored %d chunks in ChromaDB.", len(chunks))
         return ids
 
+    def replace_document_chunks(
+        self,
+        document_id: int,
+        chat_id: int,
+        chunks: Sequence[EmbeddedChunk],
+    ) -> list[str]:
+        self._validate_document_id(document_id)
+        self._validate_chat_id(chat_id)
+        if not isinstance(chunks, Sequence):
+            raise TypeError("chunks must be a sequence of EmbeddedChunk objects")
+
+        for index, chunk in enumerate(chunks):
+            if not isinstance(chunk, EmbeddedChunk):
+                raise TypeError(f"chunks[{index}] must be an EmbeddedChunk")
+            metadata = self._validate_metadata(chunk.metadata, index)
+            if metadata["document_id"] != document_id:
+                raise ValueError(
+                    f"chunks[{index}] belongs to a different document"
+                )
+            if metadata["chat_id"] != chat_id:
+                raise ValueError(f"chunks[{index}] belongs to a different chat")
+
+        ids = self.add_chunks(chunks)
+        try:
+            existing = self._collection.get(where={"document_id": document_id})
+            stale_ids = sorted(set(existing["ids"]) - set(ids))
+            if stale_ids:
+                self._collection.delete(ids=stale_ids)
+        except (ChromaError, OSError, ValueError, sqlite3.Error) as error:
+            logger.exception(
+                "Could not remove stale ChromaDB chunks for document %s.",
+                document_id,
+            )
+            raise ChromaStorageError(
+                f"Could not replace chunks for document {document_id}."
+            ) from error
+
+        return ids
+
+    def _delete_chunks(self, where: dict[str, int], description: str) -> None:
+        try:
+            self._collection.delete(where=where)
+        except (ChromaError, OSError, ValueError, sqlite3.Error) as error:
+            logger.exception(
+                "Could not delete ChromaDB chunks for %s.",
+                description,
+            )
+            raise ChromaStorageError(
+                f"Could not delete chunks for {description} from ChromaDB."
+            ) from error
+        logger.info("Deleted ChromaDB chunks for %s.", description)
+
+    def delete_document_chunks(self, document_id: int) -> None:
+        self._validate_document_id(document_id)
+        self._delete_chunks(
+            {"document_id": document_id},
+            f"document {document_id}",
+        )
+
+    def delete_chat_chunks(self, chat_id: int) -> None:
+        self._validate_chat_id(chat_id)
+        self._delete_chunks({"chat_id": chat_id}, f"chat {chat_id}")
+
     def get_document_chunks(self, document_id: int) -> list[StoredChunk]:
         self._validate_document_id(document_id)
 

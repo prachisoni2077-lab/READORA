@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import models
+from chroma_service import ChromaService
 from config import settings
 from database import create_db_and_tables
 from routes.chats import router as chats_router
@@ -13,12 +14,16 @@ from routes.messages import router as messages_router
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
     settings.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     create_db_and_tables()
-    yield
+    app.state.chroma_service = ChromaService()
+    try:
+        yield
+    finally:
+        app.state.chroma_service.close()
 
 
 app = FastAPI(

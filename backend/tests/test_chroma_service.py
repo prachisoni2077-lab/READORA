@@ -115,6 +115,55 @@ class ChromaServiceTests(unittest.TestCase):
         self.assertEqual(stored[0].text, "Updated text.")
         self.assert_vector_matches(stored[0].embedding, 0.3)
 
+    def test_replacing_document_chunks_removes_stale_chunks(self) -> None:
+        self.service.replace_document_chunks(
+            17,
+            23,
+            [
+                make_embedded_chunk("Page one.", page_number=1, chunk_index=0),
+                make_embedded_chunk("Page two.", page_number=2, chunk_index=0),
+            ],
+        )
+
+        ids = self.service.replace_document_chunks(
+            17,
+            23,
+            [make_embedded_chunk("Updated page one.", page_number=1, chunk_index=0)],
+        )
+
+        self.assertEqual(ids, ["document-17-page-1-chunk-0"])
+        stored = self.service.get_document_chunks(document_id=17)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0].text, "Updated page one.")
+
+    def test_replacing_document_chunks_rejects_other_document_or_chat(self) -> None:
+        with self.assertRaisesRegex(ValueError, "different document"):
+            self.service.replace_document_chunks(
+                17,
+                23,
+                [make_embedded_chunk(document_id=18)],
+            )
+        with self.assertRaisesRegex(ValueError, "different chat"):
+            self.service.replace_document_chunks(
+                17,
+                23,
+                [make_embedded_chunk(chat_id=24)],
+            )
+
+    def test_delete_document_chunks_removes_all_document_vectors(self) -> None:
+        self.service.add_chunks(
+            [
+                make_embedded_chunk(page_number=1, chunk_index=0),
+                make_embedded_chunk(page_number=2, chunk_index=0),
+                make_embedded_chunk(document_id=18),
+            ]
+        )
+
+        self.service.delete_document_chunks(document_id=17)
+
+        self.assertEqual(self.service.get_document_chunks(document_id=17), [])
+        self.assertEqual(self.service.get_collection_count(), 1)
+
     def test_collection_count_matches_stored_chunks(self) -> None:
         self.service.add_chunks(
             [

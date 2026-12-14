@@ -6,7 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from chroma_service import ChromaService, ChromaStorageError
 from database import get_db
+from dependencies import get_chroma_service
 from models import Chat, Document, utc_now
 from schemas import ChatCreate, ChatDeleteResponse, ChatRead, ChatUpdate
 from storage import resolve_upload_path
@@ -83,7 +85,11 @@ def update_chat(chat_id: int, payload: ChatUpdate, database: Session = Depends(g
 
 
 @router.delete("/{chat_id}", response_model=ChatDeleteResponse)
-def delete_chat(chat_id: int, database: Session = Depends(get_db)) -> ChatDeleteResponse:
+def delete_chat(
+    chat_id: int,
+    database: Session = Depends(get_db),
+    chroma_service: ChromaService = Depends(get_chroma_service),
+) -> ChatDeleteResponse:
     chat = _get_chat_or_404(database, chat_id)
     try:
         document_paths = database.scalars(
@@ -94,6 +100,19 @@ def delete_chat(chat_id: int, database: Session = Depends(get_db)) -> ChatDelete
             for file_path in document_paths
             if (path := resolve_upload_path(file_path)) is not None
         ]
+    except SQLAlchemyError as error:
+        _raise_database_error(database, error)
+
+    try:
+        chroma_service.delete_chat_chunks(chat_id)
+    except ChromaStorageError as error:
+        database.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not clean up chat vectors.",
+        ) from error
+
+    try:
         database.delete(chat)
         database.commit()
     except SQLAlchemyError as error:

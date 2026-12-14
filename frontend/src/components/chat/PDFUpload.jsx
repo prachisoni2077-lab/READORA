@@ -208,7 +208,7 @@ function PDFUpload({
                 disabled={isUploading}
               />
               <p className="mt-4 text-center text-[10px] leading-5 text-zinc-600">
-                PDFs are saved to this conversation. Text extraction and AI responses are not connected yet.
+                PDFs are uploaded to this conversation. Questions are available once processing completes.
               </p>
             </motion.section>
           </motion.div>

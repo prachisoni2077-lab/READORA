@@ -9,10 +9,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from chroma_service import ChromaService, ChromaStorageError
 from config import settings
 from database import get_db
+from dependencies import get_chroma_service, get_embedding_service
+from document_indexing import DocumentIndexingError, index_pdf_document
+from embedding_service import EmbeddingService
 from models import Chat, Document, utc_now
-from pdf_extraction import PdfExtractionError, extract_pdf_text
+from pdf_extraction import PdfExtractionError
 from schemas import DocumentDeleteResponse, DocumentUploadResponse
 from storage import resolve_upload_path
 
@@ -145,6 +149,8 @@ async def upload_document(
     chat_id: int,
     file: UploadFile = File(...),
     database: Session = Depends(get_db),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    chroma_service: ChromaService = Depends(get_chroma_service),
 ) -> DocumentUploadResponse:
     try:
         chat = _get_chat_or_404(database, chat_id)
@@ -195,19 +201,26 @@ async def upload_document(
 
         _set_processing_status(database, document, "processing")
         try:
-            extracted_pages = await run_in_threadpool(extract_pdf_text, file_path)
-        except PdfExtractionError as error:
+            indexed_chunk_count = await run_in_threadpool(
+                index_pdf_document,
+                file_path,
+                document_id=document.id,
+                chat_id=document.chat_id,
+                embedding_service=embedding_service,
+                chroma_service=chroma_service,
+            )
+        except (PdfExtractionError, DocumentIndexingError) as error:
             _set_processing_status(database, document, "failed")
             logger.warning(
-                "Text extraction failed for document %s: %s",
+                "Indexing failed for document %s: %s",
                 document.id,
                 error,
             )
         else:
             _set_processing_status(database, document, "processed")
             logger.info(
-                "Extracted text from %d pages for document %s.",
-                len(extracted_pages),
+                "Indexed %d chunks for document %s.",
+                indexed_chunk_count,
                 document.id,
             )
 
@@ -243,6 +256,7 @@ def list_chat_documents(
 def delete_document(
     document_id: int,
     database: Session = Depends(get_db),
+    chroma_service: ChromaService = Depends(get_chroma_service),
 ) -> DocumentDeleteResponse:
     try:
         document = database.get(Document, document_id)
@@ -256,6 +270,15 @@ def delete_document(
         )
 
     file_path = resolve_upload_path(document.file_path)
+    try:
+        chroma_service.delete_document_chunks(document.id)
+    except ChromaStorageError as error:
+        database.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not clean up document vectors.",
+        ) from error
+
     try:
         database.delete(document)
         database.commit()
